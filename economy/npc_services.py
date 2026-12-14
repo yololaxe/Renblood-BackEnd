@@ -34,9 +34,10 @@ class NpcShops:
         self.bank, self.db = bank, bank.db
         self.commerce = Commerce(bank)
 
-    def metadata(self, city_id=None):
+    def metadata(self, city_id=None, *, refresh=True):
         from markets.npc_clock import refresh_if_due
-        refresh_if_due(self.bank)
+        if refresh:
+            refresh_if_due(self.bank)
         cities = list(self.db.market_cities.find({'active': True}, {'_id': 0, 'id': 1, 'name': 1}).sort('name', 1).limit(200))
         if city_id and not any(c['id'] == city_id for c in cities):
             raise EconomyError('INVALID_CITY', 'Ville inconnue ou inactive.', 400)

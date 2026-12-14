@@ -244,6 +244,34 @@ class RegistrationTests(unittest.TestCase):
         self.assertIsNone(self.service.get(self.uid)["pending_changes"])
         self.assertEqual(self.service.get(self.uid)["name"], "Aliénor")
 
+    def test_avatar_round_trip_and_revision_conflict_do_not_change_economy(self):
+        from players.avatar import DEFAULT_AVATAR
+        self.valid(); self.link(); self.submit()
+        before=self.db.players.find_one({"id":self.uid});revision=self.service.get(self.uid)["revision"]
+        avatar={**DEFAULT_AVATAR,"hair":"braid","ears":"pointed","outfit":"knight"}
+        result=self.edit(avatar=avatar)
+        self.assertEqual(result["profile"]["avatar"],avatar)
+        self.assertEqual(self.service.get(self.uid)["avatar"],avatar)
+        after=self.db.players.find_one({"id":self.uid})
+        for key in ("money","rank","experiences"):self.assertEqual(before[key],after[key])
+        with self.assertRaises(ProfileError):self.service.edit(self.uid,{"revision":revision,"fields":{"avatar":DEFAULT_AVATAR}})
+        self.assertEqual(self.service.get(self.uid)["avatar"],avatar)
+
+    def test_older_editor_does_not_clear_new_optional_appearance_choices(self):
+        from players.avatar import DEFAULT_AVATAR, REQUIRED
+        self.valid()
+        self.edit(avatar={**DEFAULT_AVATAR,"headwear":"crown","scene":"citadel"})
+        old={key:DEFAULT_AVATAR[key] for key in REQUIRED};old["hair"]="long"
+        result=self.edit(avatar=old)["profile"]["avatar"]
+        self.assertEqual(result["hair"],"long");self.assertEqual(result["headwear"],"crown");self.assertEqual(result["scene"],"citadel")
+
+    def test_legacy_profile_without_avatar_can_be_edited_and_submitted(self):
+        from players.avatar import DEFAULT_AVATAR
+        self.db.player_registration_profiles.update_one({"_id":self.uid},{"$unset":{"avatar":""}})
+        self.assertEqual(self.service.snapshot(self.uid)["profile"]["avatar"],DEFAULT_AVATAR)
+        self.valid();result=self.edit(avatar={**DEFAULT_AVATAR,"hair":"long"});self.submit()
+        self.assertEqual(result["profile"]["avatar"]["hair"],"long")
+
     def test_disabling_a_portrait_does_not_revoke_an_existing_selection(self):
         self.valid(); self.submit(); self.rules(portraits=["guard"])
         result = self.edit(description="Histoire complétée")

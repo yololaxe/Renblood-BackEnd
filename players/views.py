@@ -1,4 +1,5 @@
 from django.http import JsonResponse
+from players.avatar import attach_avatars
 from django.views.decorators.csrf import csrf_exempt
 from django.core.exceptions import ObjectDoesNotExist
 from .models import Player
@@ -57,7 +58,7 @@ def get_player(request, player_id):
         "actions": player.actions,
     }
 
-    return JsonResponse(response_data)
+    return JsonResponse(attach_avatars([response_data])[0])
 
 
 
@@ -335,17 +336,17 @@ def update_player_job(request, player_id, job_name, field):
 
 @admin_required
 def _get_all_players_for_admin(request):
-    return JsonResponse(list(Player.objects.values()), safe=False)
+    return JsonResponse(attach_avatars(Player.objects.values()), safe=False)
 
 
 def get_players(request, rank):
     if str(rank or "").strip().lower() == "admin":
         return _get_all_players_for_admin(request)
     players_data = Player.objects.values(
-        "pseudo_minecraft", "name", "surname", "rank", "skill", "description",
+        "id", "pseudo_minecraft", "name", "surname", "rank", "skill", "description",
         "divin", "discord_id", "discord_avatar",
     )
-    return JsonResponse(list(players_data), safe=False)
+    return JsonResponse(attach_avatars(players_data, hide_ids=True), safe=False)
 
 
 def get_public_stats(request):
@@ -579,7 +580,7 @@ def player_full_profile(request, player_id):
         "patreon": player.patreon,
     }
 
-    return JsonResponse(response_data, status=200)
+    return JsonResponse(attach_avatars([response_data])[0], status=200)
 
 
 @minecraft_api_key_or_firebase_admin_required

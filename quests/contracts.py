@@ -112,6 +112,8 @@ def serialize_objective(objective):
     npc_id = objective_npc_id(data)
     if npc_id:
         data["npcId"] = npc_id
+    if isinstance(data.get("target"), dict) and data["target"].get("coord"):
+        data["coord"] = data["target"]["coord"]
     return data
 
 

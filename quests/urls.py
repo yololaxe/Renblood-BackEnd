@@ -9,7 +9,12 @@ from .api_views import (
     update_quest_start_npc, update_quest_objective_npc,
 )
 
+from . import studio_views
+
 urlpatterns = [
+    path('studio/', studio_views.index),
+    path('studio/<slug:code>/', studio_views.project),
+    path('studio/<slug:code>/field/', studio_views.field),
     path('list/', list_quests, name='list_quests'),
     path('create/', create_quest, name='create_quest'),
     path('all_player_states/', list_all_player_quest_states, name='list_all_player_quest_states'),

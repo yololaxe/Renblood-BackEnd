@@ -18,6 +18,7 @@ from pymongo.errors import DuplicateKeyError
 
 from economy.store import get_bank
 from players.models import Player
+from players.avatar import resolve_avatar, validate_avatar, preserve_optional_choices
 from utils.decorators import _has_server_api_key
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ class Profiles:
             "name": (player or {}).get("name", ""), "surname": (player or {}).get("surname", ""),
             "description": (player or {}).get("description", "") or "", "origin": "",
             "portrait": self.settings(session)["portraits"][0],
+            "avatar": resolve_avatar(None, self.settings(session)["portraits"][0]),
             "minecraft": {"uuid": minecraft, "username": (player or {}).get("pseudo_minecraft", "") if minecraft else "",
                           "verified": bool(minecraft), "legacy": bool(minecraft)},
             "pending_changes": None, "pending_minecraft": None, "history": [],
@@ -124,6 +126,12 @@ class Profiles:
             raise ProfileError("INVALID_PROFILE", "Un ensemble de champs est attendu.")
         errors, cleaned = {}, {}
         for field, value in values.items():
+            if field == "avatar":
+                try:
+                    cleaned[field] = validate_avatar(value)
+                except ValueError as failure:
+                    errors[field] = str(failure)
+                continue
             if field not in FIELDS:
                 raise ProfileError("INVALID_FIELD", "Ce champ ne fait pas partie du profil modifiable.", fields={field: "Modification non autorisée."})
             if not isinstance(value, str):
@@ -134,7 +142,7 @@ class Profiles:
                 errors[field] = f"Maximum {FIELDS[field]} caractères."
             elif field in {"name", "surname", "origin"} and any(ord(c) < 32 for c in value):
                 errors[field] = "Les caractères de contrôle ne sont pas acceptés."
-            elif field == "portrait" and value not in settings["portraits"]:
+            elif field == "portrait" and value not in settings["portraits"] and not ("avatar" in values and value in {item["id"] for item in PORTRAITS}):
                 errors[field] = "Choisissez un portrait disponible."
             cleaned[field] = value
         if complete:
@@ -176,7 +184,7 @@ class Profiles:
         settings = self.settings()
         player = self.db.players.find_one({"id": uid}, {"_id": 0, "id": 1, "rank": 1})
         bank_ready = bool(self.db.economy_accounts.find_one({"_id": "bank:" + uid}, {"_id": 1}))
-        return {"profile": visible(profile), "settings": settings, "portrait_options": PORTRAITS,
+        return {"profile": {**visible(profile), "avatar": resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer"))}, "settings": settings, "portrait_options": PORTRAITS,
                 "player_ready": bool(player), "rank": (player or {}).get("rank"),
                 "missing_fields": [field for field in settings["required_fields"] if not profile.get(field, "").strip()],
                 "needs_onboarding": profile["status"] == "DRAFT", "bank_ready": bank_ready}
@@ -202,9 +210,13 @@ class Profiles:
             if profile["status"] != "DRAFT" and profile["portrait"] not in settings["portraits"]:
                 # Disabling a portrait for new choices does not revoke an existing selection.
                 settings = {**settings, "portraits": settings["portraits"] + [profile["portrait"]]}
-            values = self.validate_fields(body.get("fields", {}), settings)
+            submitted = body.get("fields", {})
+            if isinstance(submitted, dict) and "avatar" in submitted:
+                submitted = {**submitted, "avatar": preserve_optional_choices(submitted["avatar"], profile.get("avatar"))}
+            values = self.validate_fields(submitted, settings)
             if profile["status"] != "DRAFT":
-                combined = {field: values.get(field, profile[field]) for field in FIELDS}
+                combined = {**{field: values.get(field, profile[field]) for field in FIELDS},
+                            "avatar": values.get("avatar", resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer")))}
                 self.validate_fields(combined, settings, complete=True)
             names = {field: value for field, value in values.items()
                      if field in {"name", "surname"} and value != profile[field]}
@@ -212,7 +224,7 @@ class Profiles:
                 previous_request = {key: value for key, value in (profile.get("pending_changes") or {}).items() if key in {"name", "surname"}}
                 profile["pending_changes"] = {**previous_request, **names, "requested_at": now()}
                 values = {field: value for field, value in values.items() if field not in names}
-            previous = {key: profile[key] for key in values if profile[key] != values[key]}
+            previous = {key: profile.get(key) for key in values if profile.get(key) != values[key]}
             profile.update(values)
             self.record(profile, uid, "PROFILE_EDITED", {"before": previous,
                 "after": {key: profile[key] for key in previous},
@@ -231,7 +243,7 @@ class Profiles:
             settings = self.settings(session)
             if settings["mode"] == "CLOSED":
                 raise ProfileError("REGISTRATION_CLOSED", "Les inscriptions sont temporairement suspendues.", 409)
-            self.validate_fields({field: profile[field] for field in FIELDS}, settings, complete=True)
+            self.validate_fields({**{field: profile[field] for field in FIELDS}, "avatar": resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer"))}, settings, complete=True)
             if settings["require_minecraft"] and not profile["minecraft"].get("verified"):
                 raise ProfileError("MINECRAFT_REQUIRED", "Associez Minecraft avant de terminer votre inscription.", fields={"minecraft": "Association requise."})
             profile["status"] = "PENDING" if settings["mode"] == "MODERATED" else "ACTIVE"
@@ -318,7 +330,7 @@ class Profiles:
             if action == "APPROVE_REGISTRATION" and profile["status"] == "PENDING":
                 settings = self.settings(session)
                 settings = {**settings, "portraits": list(set(settings["portraits"] + [profile["portrait"]]))}
-                self.validate_fields({field: profile[field] for field in FIELDS}, settings, complete=True)
+                self.validate_fields({**{field: profile[field] for field in FIELDS}, "avatar": resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer"))}, settings, complete=True)
                 if settings["require_minecraft"] and not profile["minecraft"].get("verified"):
                     raise ProfileError("MINECRAFT_REQUIRED", "L'association Minecraft est obligatoire.")
                 profile["status"] = "ACTIVE"
