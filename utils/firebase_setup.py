@@ -24,6 +24,17 @@ def initialize_firebase():
     if firebase_admin._apps:
         return
 
+    if os.getenv("FIREBASE_VERIFY_ONLY", "").strip().lower() == "true":
+        project_id = _get_project_id()
+        if os.getenv("DJANGO_ENV") != "staging" or project_id != "renblood-mfa-preprod-261215":
+            raise RuntimeError("La vérification isolée est réservée au projet MFA de préproduction.")
+        # Verify signed Firebase JWTs with Google's public certificates, audience and issuer.
+        # No service-account key or permission to manage Firebase users is loaded.
+        from google.auth.credentials import AnonymousCredentials
+        firebase_admin.initialize_app(AnonymousCredentials(), {"projectId": project_id})
+        print("Firebase Admin: vérification du projet MFA isolé")
+        return
+
     firebase_json_str = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
     if firebase_json_str:
         try:
