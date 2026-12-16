@@ -10,6 +10,7 @@ import secrets
 import time
 from uuid import UUID
 
+from django.conf import settings as django_settings
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from firebase_admin import auth
@@ -187,6 +188,7 @@ class Profiles:
         bank_ready = bool(self.db.economy_accounts.find_one({"_id": "bank:" + uid}, {"_id": 1}))
         return {"profile": {**visible(profile), "avatar": resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer"))}, "settings": settings, "portrait_options": PORTRAITS,
                 "player_ready": bool(player), "rank": (player or {}).get("rank"),
+                "account_mfa": getattr(django_settings, "ACCOUNT_MFA_MODE", "off"),
                 "admin_mfa": admin_mfa_mode() if player and player.get("rank") == "Admin" else "off",
                 "missing_fields": [field for field in settings["required_fields"] if not profile.get(field, "").strip()],
                 "needs_onboarding": profile["status"] == "DRAFT", "bank_ready": bank_ready}

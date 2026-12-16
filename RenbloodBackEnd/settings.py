@@ -87,6 +87,9 @@ CORS_ALLOWED_ORIGINS = _parse_csv(
 )
 
 API_KEY_RENBLOOD = os.getenv("API_KEY_RENBLOOD")
+ACCOUNT_MFA_MODE = os.getenv("ACCOUNT_MFA_MODE", "off").strip().lower()
+if ACCOUNT_MFA_MODE not in {"off", "required"}:
+    raise RuntimeError("ACCOUNT_MFA_MODE doit être off ou required.")
 ADMIN_MFA_MODE = os.getenv("ADMIN_MFA_MODE", "off").strip().lower()
 if ADMIN_MFA_MODE not in {"off", "optional", "required"}:
     raise RuntimeError("ADMIN_MFA_MODE doit être off, optional ou required.")
@@ -132,6 +135,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "utils.account_mfa.AccountMfaMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
