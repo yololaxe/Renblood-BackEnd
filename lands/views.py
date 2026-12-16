@@ -7,6 +7,7 @@ from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.gzip import gzip_page
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 from pymongo import MongoClient
 from players.models import Player
 from utils.admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
@@ -55,7 +56,7 @@ def body(request, limit):
 def player(request, *, admin=False):
     token = request.headers.get('Authorization', '')
     if not token.startswith('Bearer '): raise LandError('Connectez-vous pour consulter vos découvertes.', 401)
-    try: decoded = auth.verify_id_token(token[7:])
+    try: decoded = verify_firebase_token(token[7:], request)
     except Exception: raise LandError('Connexion expirée.', 401)
     try: user = Player.objects.get(id=decoded['uid'])
     except Player.DoesNotExist: raise LandError('Créez votre personnage avant de consulter le cadastre.', 403)

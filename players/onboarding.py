@@ -14,6 +14,7 @@ from django.conf import settings as django_settings
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -421,7 +422,7 @@ def endpoint(*, admin=False, server=False):
                     if not token.startswith("Bearer "):
                         raise ProfileError("AUTH_REQUIRED", "Connectez-vous avec Google.", 401)
                     try:
-                        decoded_token = auth.verify_id_token(token[7:])
+                        decoded_token = verify_firebase_token(token[7:], request)
                         request.profile_uid = decoded_token["uid"]
                     except Exception:
                         raise ProfileError("AUTH_REQUIRED", "Votre connexion a expiré. Reconnectez-vous.", 401)

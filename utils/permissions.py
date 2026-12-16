@@ -1,5 +1,6 @@
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 from players.models import Player
 from .admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from .firebase_setup import initialize_firebase
@@ -11,14 +12,14 @@ def verified_identity(request):
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Bearer "):
         return None
-    return verified_token_identity(authorization[7:])
+    return verified_token_identity(authorization[7:], request)
 
 
-def verified_token_identity(raw_token):
+def verified_token_identity(raw_token, request=None):
     if not isinstance(raw_token, str) or not raw_token:
         return None
     try:
-        token = auth.verify_id_token(raw_token)
+        token = verify_firebase_token(raw_token, request)
         return token, Player.objects.get(id=token["uid"])
     except Exception:
         return None

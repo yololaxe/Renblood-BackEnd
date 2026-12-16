@@ -7,6 +7,7 @@ from functools import wraps
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 from utils.admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from utils.decorators import _has_server_api_key
 from players.models import Player
@@ -36,7 +37,7 @@ def endpoint(view):
             else:
                 token=request.headers.get('Authorization','')
                 if not token.startswith('Bearer '): raise EconomyError('AUTH_REQUIRED','Connexion requise.',401)
-                try: decoded=auth.verify_id_token(token[7:])
+                try: decoded=verify_firebase_token(token[7:], request)
                 except Exception: raise EconomyError('AUTH_REQUIRED','Connexion invalide.',401)
                 player=Player.objects.get(id=decoded['uid'])
             request.economy_owner=str(player.id); request.economy_actor=('minecraft:'+mc) if request.economy_server else ('web:'+str(player.id))

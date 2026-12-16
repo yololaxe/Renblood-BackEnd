@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.http import JsonResponse
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 
 
 class AccountMfaMiddleware:
@@ -21,7 +22,7 @@ class AccountMfaMiddleware:
             # Existing handlers continue to authenticate public and Minecraft requests.
             return self.get_response(request)
         try:
-            token = auth.verify_id_token(header[7:])
+            token = verify_firebase_token(header[7:], request)
         except Exception:
             return JsonResponse({"code": "AUTH_REQUIRED", "message": "Reconnectez-vous avec Google."}, status=401)
         firebase = token.get("firebase")

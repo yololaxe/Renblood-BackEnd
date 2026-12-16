@@ -5,6 +5,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.http import JsonResponse
 from firebase_admin import auth
+from utils.firebase_tokens import verify_firebase_token
 from players.models import Player
 from .admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from .firebase_setup import initialize_firebase
@@ -24,7 +25,7 @@ def admin_required(view_func):
 
         try:
             # 2. Vérifier le token avec Firebase
-            decoded_token = auth.verify_id_token(id_token)
+            decoded_token = verify_firebase_token(id_token, request)
             uid = decoded_token['uid']
 
             # 3. Récupérer le joueur
@@ -61,7 +62,7 @@ def player_or_admin_required(view_func):
         if not auth_header.startswith("Bearer "):
             return JsonResponse({"error": "Authentification requise"}, status=401)
         try:
-            decoded_token = auth.verify_id_token(auth_header.split("Bearer ", 1)[1])
+            decoded_token = verify_firebase_token(auth_header.split("Bearer ", 1)[1], request)
             requester = Player.objects.get(id=decoded_token["uid"])
         except auth.InvalidIdTokenError:
             return JsonResponse({"error": "Token Firebase invalide"}, status=401)
