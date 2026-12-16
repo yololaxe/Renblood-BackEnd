@@ -29,7 +29,11 @@ def endpoint(view):
     @wraps(view)
     def wrapped(request):
         try: response = view(request)
-        except LandError as error: response = JsonResponse({'message': str(error)}, status=error.status)
+        except LandError as error:
+            body = {'message': str(error)}
+            if getattr(error, 'code', None):
+                body['code'] = error.code
+            response = JsonResponse(body, status=error.status)
         except Exception:
             logger.exception('Cadastre request failed')
             response = JsonResponse({'message': 'Cadastre temporairement indisponible. Vos découvertes restent conservées en jeu.'}, status=503)
@@ -57,7 +61,10 @@ def player(request, *, admin=False):
     except Player.DoesNotExist: raise LandError('Créez votre personnage avant de consulter le cadastre.', 403)
     if admin:
         if user.rank != 'Admin': raise LandError('Administration du cadastre réservée aux administrateurs.', 403)
-        if not admin_mfa_satisfied(decoded): raise LandError(MFA_MESSAGE, 403)
+        if not admin_mfa_satisfied(decoded):
+            error = LandError(MFA_MESSAGE, 403)
+            error.code = 'MFA_REQUIRED'
+            raise error
     return user
 
 

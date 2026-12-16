@@ -2,6 +2,7 @@ import secrets
 
 from django.conf import settings
 from rest_framework.permissions import BasePermission
+from utils.decorators import _request_api_key
 
 
 class HasMinecraftApiKey(BasePermission):
@@ -9,13 +10,8 @@ class HasMinecraftApiKey(BasePermission):
 
     def has_permission(self, request, view):
         expected = self._normalize(getattr(settings, "API_KEY_RENBLOOD", None))
-        supplied = request.headers.get("X-API-KEY")
-        if not supplied:
-            auth_header = request.headers.get("Authorization", "")
-            if auth_header.startswith("Bearer "):
-                supplied = auth_header.split("Bearer ", 1)[1]
-        supplied = self._normalize(supplied)
-        return bool(expected and supplied and secrets.compare_digest(str(expected), str(supplied)))
+        supplied = self._normalize(_request_api_key(request))
+        return bool(expected and supplied and secrets.compare_digest(expected.encode(), supplied.encode()))
 
     @staticmethod
     def _normalize(value):

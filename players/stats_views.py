@@ -1,3 +1,4 @@
+from utils.permissions import PlayerStatsAccess
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status, viewsets
@@ -12,6 +13,8 @@ class PlayerStatsViewSet(viewsets.ViewSet):
     """
     Gère les opérations liées aux caractéristiques bonus du joueur.
     """
+
+    permission_classes = [PlayerStatsAccess]
 
     def get_player(self, player_id):
         return get_object_or_404(Player, id=player_id)

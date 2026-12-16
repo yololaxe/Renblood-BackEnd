@@ -1,6 +1,9 @@
 # game_sessions/viewsets/future_viewset.py
 
 from rest_framework import viewsets, status
+from rest_framework.permissions import BasePermission
+from utils.permissions import IsRenbloodAdmin, verified_identity
+from utils.admin_mfa import admin_mfa_satisfied, MFA_MESSAGE
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
@@ -10,6 +13,28 @@ from game_sessions.models.session import Session
 from players.models import Player
 from game_sessions.serializers.future_serializer import FutureSerializer
 
+class FutureAccess(BasePermission):
+    """Keep personal actions available to the owner, even during MFA setup."""
+
+    def has_permission(self, request, view):
+        identity = verified_identity(request)
+        if not identity:
+            return False
+        token, player = identity
+        request.future_owner = str(player.id)
+        request.future_admin = player.rank == "Admin" and admin_mfa_satisfied(token)
+        if view.action in {"my_future", "add_future"}:
+            target = request.query_params.get("player_id") if view.action == "my_future" else request.data.get("player")
+            if target and str(target) != request.future_owner and not request.future_admin:
+                if player.rank == "Admin":
+                    self.message, self.code = MFA_MESSAGE, "MFA_REQUIRED"
+                return False
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        return request.future_admin or str(obj.player_id) == request.future_owner
+
+
 class FutureViewSet(viewsets.ModelViewSet):
     """
     /sessions/futures/
@@ -18,6 +43,11 @@ class FutureViewSet(viewsets.ModelViewSet):
     """
     queryset = Future.objects.all()
     serializer_class = FutureSerializer
+
+    def get_permissions(self):
+        if self.action in {"list", "create", "players_with_futures"}:
+            return [IsRenbloodAdmin()]
+        return [FutureAccess()]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -82,10 +112,7 @@ class FutureViewSet(viewsets.ModelViewSet):
         PATCH /sessions/futures/{id}/update-future/
         Met à jour la réponse de la future.
         """
-        future = get_object_or_404(Future, pk=pk)
-        # Vérifier que c'est bien le joueur propriétaire
-        if future.player.id != request.user.id:
-            return Response({"detail": "Non autorisé"}, status=status.HTTP_403_FORBIDDEN)
+        future = self.get_object()
         serializer = self.get_serializer(future, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()

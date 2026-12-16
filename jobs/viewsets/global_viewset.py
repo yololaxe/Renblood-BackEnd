@@ -1,4 +1,5 @@
 # jobs/views/global_viewset.py
+from utils.permissions import AdminWriteAccess
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -6,6 +7,7 @@ from jobs.models.globals import Global
 from jobs.serializers.global_serializer import GlobalSerializer
 
 class GlobalViewSet(viewsets.ModelViewSet):
+    permission_classes = [AdminWriteAccess]
     queryset = Global.objects.all()
     serializer_class = GlobalSerializer
 

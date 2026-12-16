@@ -7,7 +7,7 @@ from functools import wraps
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from firebase_admin import auth
-from utils.admin_mfa import admin_mfa_satisfied
+from utils.admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from utils.decorators import _has_server_api_key
 from players.models import Player
 from .domain import EconomyError, fingerprint, public
@@ -40,11 +40,15 @@ def endpoint(view):
                 except Exception: raise EconomyError('AUTH_REQUIRED','Connexion invalide.',401)
                 player=Player.objects.get(id=decoded['uid'])
             request.economy_owner=str(player.id); request.economy_actor=('minecraft:'+mc) if request.economy_server else ('web:'+str(player.id))
-            request.economy_admin=player.rank=='Admin' and (request.economy_server or admin_mfa_satisfied(decoded))
+            request.economy_mfa_required = player.rank == 'Admin' and not request.economy_server and not admin_mfa_satisfied(decoded)
+            request.economy_admin = player.rank == 'Admin' and not request.economy_mfa_required
             request.economy_support=request.economy_admin or player.rank=='Moderateur'
             return view(request,*args,**kwargs)
         except Player.DoesNotExist: return JsonResponse({'code':'OWNER_NOT_LINKED','message':'Personnage non relié.','retryable':False},status=403)
-        except EconomyError as exc: return JsonResponse({'code':exc.code,'message':str(exc),'retryable':exc.status==503},status=exc.status)
+        except EconomyError as exc:
+            if exc.code in {'ADMIN_REQUIRED', 'SUPPORT_REQUIRED'} and getattr(request, 'economy_mfa_required', False):
+                return JsonResponse({'code':'MFA_REQUIRED','message':MFA_MESSAGE,'retryable':False},status=403)
+            return JsonResponse({'code':exc.code,'message':str(exc),'retryable':exc.status==503},status=exc.status)
         except Exception:
             logger.exception('Economy request failed')
             return JsonResponse({'code':'SERVICE_UNAVAILABLE','message':'Banque temporairement indisponible. Vérifiez le reçu avant de recommencer.','retryable':True},status=503)

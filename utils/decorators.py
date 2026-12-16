@@ -20,7 +20,7 @@ def admin_required(view_func):
         if not auth_header or not auth_header.startswith('Bearer '):
             return JsonResponse({'error': 'Authorization header manquant ou invalide'}, status=401)
 
-        id_token = auth_header.split('Bearer ')[1]
+        id_token = auth_header[7:]
 
         try:
             # 2. Vérifier le token avec Firebase
@@ -42,10 +42,10 @@ def admin_required(view_func):
             # Ajoute l'admin authentifié à la requête pour un usage ultérieur si besoin
             request.admin_user = player
 
-        except auth.InvalidIdTokenError:
+        except (auth.InvalidIdTokenError, ValueError, KeyError):
             return JsonResponse({'error': 'Token Firebase invalide'}, status=401)
-        except Exception as e:
-            return JsonResponse({'error': f'Erreur de vérification: {str(e)}'}, status=500)
+        except Exception:
+            return JsonResponse({'error': 'Vérification temporairement indisponible.'}, status=503)
 
         return view_func(request, *args, **kwargs)
     return _wrapped_view
@@ -79,14 +79,10 @@ def player_or_admin_required(view_func):
 
 
 def _request_api_key(request):
-    supplied_api_key = request.headers.get("X-API-KEY")
-    if supplied_api_key:
-        return supplied_api_key
-
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        return auth_header.split("Bearer ", 1)[1]
-    return None
+    authorization = request.headers.get("Authorization", "")
+    if authorization:
+        return authorization[7:] if authorization.startswith("Bearer ") else None
+    return request.headers.get("X-API-KEY")
 
 
 def _has_server_api_key(request):
@@ -95,7 +91,7 @@ def _has_server_api_key(request):
     return bool(
         expected_api_key
         and supplied_api_key
-        and secrets.compare_digest(str(expected_api_key), str(supplied_api_key))
+        and secrets.compare_digest(str(expected_api_key).encode(), str(supplied_api_key).encode())
     )
 
 
@@ -108,8 +104,6 @@ def minecraft_admin_or_firebase_admin_required(view_func):
 
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        supplied_api_key = _request_api_key(request)
-
         if _has_server_api_key(request):
             minecraft_identity = (
                 request.headers.get("X-Minecraft-UUID")
@@ -145,7 +139,7 @@ def minecraft_admin_or_firebase_admin_required(view_func):
             request.admin_user = player
             return view_func(request, *args, **kwargs)
 
-        if supplied_api_key:
+        if request.headers.get("X-API-KEY") and not request.headers.get("Authorization"):
             return JsonResponse({"error": "Clé API Minecraft invalide"}, status=401)
 
         return firebase_protected_view(request, *args, **kwargs)
@@ -162,12 +156,10 @@ def minecraft_api_key_or_firebase_admin_required(view_func):
 
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        supplied_api_key = _request_api_key(request)
-
         if _has_server_api_key(request):
             return view_func(request, *args, **kwargs)
 
-        if supplied_api_key:
+        if request.headers.get("X-API-KEY") and not request.headers.get("Authorization"):
             return JsonResponse({"error": "Clé API Minecraft invalide"}, status=401)
 
         return firebase_protected_view(request, *args, **kwargs)
