@@ -9,6 +9,7 @@ from django.views.decorators.gzip import gzip_page
 from firebase_admin import auth
 from pymongo import MongoClient
 from players.models import Player
+from utils.admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from utils.decorators import _has_server_api_key
 from .service import Cadastre, LandError, coordinate, dimension, identity
 
@@ -47,13 +48,17 @@ def body(request, limit):
     return value
 
 
-def player(request):
+def player(request, *, admin=False):
     token = request.headers.get('Authorization', '')
     if not token.startswith('Bearer '): raise LandError('Connectez-vous pour consulter vos découvertes.', 401)
     try: decoded = auth.verify_id_token(token[7:])
     except Exception: raise LandError('Connexion expirée.', 401)
-    try: return Player.objects.get(id=decoded['uid'])
+    try: user = Player.objects.get(id=decoded['uid'])
     except Player.DoesNotExist: raise LandError('Créez votre personnage avant de consulter le cadastre.', 403)
+    if admin:
+        if user.rank != 'Admin': raise LandError('Administration du cadastre réservée aux administrateurs.', 403)
+        if not admin_mfa_satisfied(decoded): raise LandError(MFA_MESSAGE, 403)
+    return user
 
 
 @endpoint
@@ -65,9 +70,8 @@ def sync(request):
 @endpoint
 def map_view(request):
     if request.method != 'GET': raise LandError('Méthode non autorisée.', 405)
-    user = player(request)
     admin = request.GET.get('mode') == 'admin'
-    if admin and user.rank != 'Admin': raise LandError('Administration du cadastre réservée aux administrateurs.', 403)
+    user = player(request, admin=admin)
     if not admin and not getattr(user, 'id_minecraft', None): raise LandError('Associez votre compte Minecraft pour retrouver les terres découvertes.', 403)
     try: bounds = [coordinate(int(request.GET[name])) for name in ['minX', 'minZ', 'maxX', 'maxZ']]
     except (KeyError, ValueError): raise LandError('Zone de carte invalide.')
@@ -78,8 +82,7 @@ def map_view(request):
 
 @endpoint
 def commands(request):
-    user = player(request)
-    if user.rank != 'Admin': raise LandError('Administration du cadastre réservée aux administrateurs.', 403)
+    user = player(request, admin=True)
     value = body(request, 65536)
     return JsonResponse(store().enqueue(value.get('world', 'renblood'), value, str(user.id)))
 

@@ -16,6 +16,19 @@ class CadastreEndpointTests(SimpleTestCase):
         with patch('lands.views.store') as store:
             self.assertEqual(views.map_view(self.factory.get('/?mode=admin', HTTP_AUTHORIZATION='Bearer test')).status_code, 403)
             self.assertEqual(views.commands(self.factory.post('/', data='{}', content_type='application/json', HTTP_AUTHORIZATION='Bearer test')).status_code, 403);store.assert_not_called()
+
+    @override_settings(ADMIN_MFA_MODE='required')
+    @patch('lands.views.Player.objects.get', return_value=SimpleNamespace(id='admin', rank='Admin'))
+    def test_staff_command_requires_totp_and_keeps_the_actor(self, user):
+        request = self.factory.post('/', data='{"world":"test-world"}', content_type='application/json', HTTP_AUTHORIZATION='Bearer test')
+        with patch('lands.views.store') as store, patch('lands.views.auth.verify_id_token') as token:
+            token.return_value = {'uid': 'admin', 'firebase': {'sign_in_provider': 'google.com'}}
+            self.assertEqual(views.commands(request).status_code, 403)
+            store.assert_not_called()
+            token.return_value['firebase']['sign_in_second_factor'] = 'totp'
+            store.return_value.enqueue.return_value = {'queued': True}
+            self.assertEqual(views.commands(request).status_code, 200)
+            store.return_value.enqueue.assert_called_once_with('test-world', {'world': 'test-world'}, 'admin')
     @patch('lands.views.auth.verify_id_token', return_value={'uid': 'player'})
     @patch('lands.views.Player.objects.get', return_value=SimpleNamespace(id='player', rank='Citoyen', id_minecraft='11111111-1111-4111-8111-111111111111'))
     def test_viewport_is_bounded_and_player_cannot_choose_another_identity(self, user, token):

@@ -19,6 +19,7 @@ from pymongo.errors import DuplicateKeyError
 from economy.store import get_bank
 from players.models import Player
 from players.avatar import resolve_avatar, validate_avatar, preserve_optional_choices
+from utils.admin_mfa import MFA_MESSAGE, admin_mfa_mode, admin_mfa_satisfied
 from utils.decorators import _has_server_api_key
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,7 @@ class Profiles:
         bank_ready = bool(self.db.economy_accounts.find_one({"_id": "bank:" + uid}, {"_id": 1}))
         return {"profile": {**visible(profile), "avatar": resolve_avatar(profile.get("avatar"), profile.get("portrait", "wanderer"))}, "settings": settings, "portrait_options": PORTRAITS,
                 "player_ready": bool(player), "rank": (player or {}).get("rank"),
+                "admin_mfa": admin_mfa_mode() if player and player.get("rank") == "Admin" else "off",
                 "missing_fields": [field for field in settings["required_fields"] if not profile.get(field, "").strip()],
                 "needs_onboarding": profile["status"] == "DRAFT", "bank_ready": bank_ready}
 
@@ -417,7 +419,8 @@ def endpoint(*, admin=False, server=False):
                     if not token.startswith("Bearer "):
                         raise ProfileError("AUTH_REQUIRED", "Connectez-vous avec Google.", 401)
                     try:
-                        request.profile_uid = auth.verify_id_token(token[7:])["uid"]
+                        decoded_token = auth.verify_id_token(token[7:])
+                        request.profile_uid = decoded_token["uid"]
                     except Exception:
                         raise ProfileError("AUTH_REQUIRED", "Votre connexion a expiré. Reconnectez-vous.", 401)
                 request.profile_service = Profiles(get_bank())
@@ -433,6 +436,8 @@ def endpoint(*, admin=False, server=False):
                     user = request.profile_service.db.players.find_one({"id": request.profile_uid})
                     if not user or user.get("rank") != "Admin":
                         raise ProfileError("FORBIDDEN", "Accès administrateur requis.", 403)
+                    if not admin_mfa_satisfied(decoded_token):
+                        raise ProfileError("MFA_REQUIRED", MFA_MESSAGE, 403)
                 request.profile_body = {}
                 if request.method in {"POST", "PATCH", "PUT"}:
                     if len(request.body) > 16384:

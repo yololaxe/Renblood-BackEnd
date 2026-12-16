@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.http import JsonResponse
 from firebase_admin import auth
 from players.models import Player
+from .admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from .firebase_setup import initialize_firebase
 
 # Initialisation de Firebase Admin SDK
@@ -35,6 +36,8 @@ def admin_required(view_func):
             # 4. Vérifier le rang Admin
             if player.rank != 'Admin':
                 return JsonResponse({'error': 'Accès refusé. Administrateur requis.'}, status=403)
+            if not admin_mfa_satisfied(decoded_token):
+                return JsonResponse({"code": "MFA_REQUIRED", "message": MFA_MESSAGE}, status=403)
             
             # Ajoute l'admin authentifié à la requête pour un usage ultérieur si besoin
             request.admin_user = player
@@ -68,6 +71,8 @@ def player_or_admin_required(view_func):
             return JsonResponse({"error": "Echec de verification de l'identite"}, status=401)
         if requester.id != player_id and requester.rank != "Admin":
             return JsonResponse({"error": "Acces refuse"}, status=403)
+        if requester.id != player_id and not admin_mfa_satisfied(decoded_token):
+            return JsonResponse({"code": "MFA_REQUIRED", "message": MFA_MESSAGE}, status=403)
         request.authenticated_player = requester
         return view_func(request, *args, **kwargs)
     return _wrapped_view

@@ -87,6 +87,9 @@ CORS_ALLOWED_ORIGINS = _parse_csv(
 )
 
 API_KEY_RENBLOOD = os.getenv("API_KEY_RENBLOOD")
+ADMIN_MFA_MODE = os.getenv("ADMIN_MFA_MODE", "off").strip().lower()
+if ADMIN_MFA_MODE not in {"off", "optional", "required"}:
+    raise RuntimeError("ADMIN_MFA_MODE doit être off, optional ou required.")
 DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID")
 DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET")
 DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI")

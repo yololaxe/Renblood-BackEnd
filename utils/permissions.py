@@ -1,6 +1,7 @@
 from rest_framework.permissions import BasePermission
 from firebase_admin import auth
 from players.models import Player
+from .admin_mfa import MFA_MESSAGE, admin_mfa_satisfied
 from .firebase_setup import initialize_firebase
 
 # Initialisation de Firebase Admin SDK
@@ -24,6 +25,12 @@ class IsRenbloodAdmin(BasePermission):
             
             player = Player.objects.get(id=uid)
             
-            return player.rank == 'Admin'
         except Exception:
             return False
+        if player.rank != 'Admin':
+            return False
+        if not admin_mfa_satisfied(decoded_token):
+            self.message = MFA_MESSAGE
+            self.code = "MFA_REQUIRED"
+            return False
+        return True
