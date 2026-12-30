@@ -61,6 +61,12 @@ if DJANGO_ENV == "production" and MONGO_DB_NAME == "renblood_mongo_staging":
         "Unsafe configuration refused: production cannot use the staging MongoDB database renblood_mongo_staging."
     )
 
+# Only transient dice events are shared. Character and economy databases remain environment-specific.
+DICE_SHARED_MONGO_URI = os.getenv("DICE_SHARED_MONGO_URI") or MONGO_URI
+DICE_SHARED_DB_NAME = os.getenv("DICE_SHARED_DB_NAME", "renblood_dice_shared").strip()
+if not DICE_SHARED_DB_NAME or DICE_SHARED_DB_NAME in {MONGO_DB_NAME, "renblood_mongo", "renblood_mongo_staging"}:
+    raise RuntimeError("The shared dice database must be dedicated to dice events.")
+
 DEFAULT_ALLOWED_HOSTS = [
     "healthcheck.railway.app",
     "127.0.0.1",

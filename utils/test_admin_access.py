@@ -134,8 +134,13 @@ class AdminAccessTests(SimpleTestCase):
         self.actor.rank = "Admin"
         await consumer.receive(json.dumps({**message, "min": 50}))
         consumer.channel_layer.group_send.assert_not_awaited()
-        await consumer.receive(json.dumps(message))
-        consumer.channel_layer.group_send.assert_awaited_once_with("dice_room", {"type": "dice_rolled", "value": 7})
+        from jobs.dice import make_event
+        async def fake_publish(data, viewer):
+            return {**make_event(data, viewer, lambda _: None, lambda *_: 0), "seq": 1}
+        with patch("RenbloodBackEnd.consumers.publish", side_effect=fake_publish) as publish:
+            await consumer.receive(json.dumps(message))
+            publish.assert_awaited_once()
+            self.assertEqual(consumer.send_json.call_args.args[0]["value"], 7)
 
     def test_staff_writes_and_dice_require_verified_admin(self):
         from django.urls import resolve
@@ -158,11 +163,13 @@ class AdminAccessTests(SimpleTestCase):
         view = DiceViewSet.as_view({"post": "roll"})
         def roll(data):
             return view(APIRequestFactory().post("/", data, format="json", HTTP_AUTHORIZATION="Bearer signed-test"))
-        with patch("jobs.viewsets.dice_viewset.get_channel_layer") as layer:
-            layer.return_value.group_send = AsyncMock()
+        from jobs.dice import make_event
+        def fake_publish(data, viewer):
+            return {**make_event(data, viewer, lambda _: None, lambda *_: 0), "seq": 1}
+        with patch("jobs.viewsets.dice_viewset.publish_roll", side_effect=fake_publish) as publish:
             self.assertEqual(roll({"min": 12, "max": 8}).status_code, 400)
             self.assertEqual(roll({"min": 8, "max": 8, "value": 21}).data["result"], 8)
-            layer.return_value.group_send.assert_awaited_once_with("dice_room", {"type": "dice_rolled", "value": 8})
+            self.assertEqual(publish.call_count, 2)
 
     def test_unverified_admin_retains_own_character_and_read_only_seasons(self):
         from utils.permissions import PlayerStatsAccess, AdminWriteAccess
@@ -182,22 +189,35 @@ class AdminAccessTests(SimpleTestCase):
         from asgiref.testing import ApplicationCommunicator
         from channels.routing import URLRouter
         from RenbloodBackEnd.routing import websocket_urlpatterns
-
+        from jobs.dice import make_event
+        events = []
+        async def fake_snapshot(after):
+            return len(events), [event for event in events if after is not None and event["seq"] > after]
+        async def fake_publish(data, viewer):
+            event = {**make_event(data, viewer, lambda _: None, lambda *_: 0), "seq": len(events)+1}
+            events.append(event)
+            return event
         router = URLRouter(websocket_urlpatterns)
         clients = [ApplicationCommunicator(router, {"type": "websocket", "path": "/ws/dice/"}) for _ in range(2)]
         admin, spectator = clients
-        try:
-            for client in clients:
-                await client.send_input({"type": "websocket.connect"})
-                self.assertEqual((await client.receive_output())["type"], "websocket.accept")
-            roll = {"type": "websocket.receive", "text": json.dumps({"type": "roll", "token": "demo", "min": 6, "max": 6})}
-            await admin.send_input(roll)
-            self.assertEqual(json.loads((await admin.receive_output())["text"])["code"], "MFA_REQUIRED")
-            self.verify()
-            await admin.send_input(roll)
-            for client in clients:
-                self.assertEqual(json.loads((await client.receive_output())["text"]), {"type": "dice_result", "value": 6})
-        finally:
-            for client in clients:
-                await client.send_input({"type": "websocket.disconnect", "code": 1000})
-                await client.wait()
+        with patch("RenbloodBackEnd.consumers.snapshot", side_effect=fake_snapshot), patch("RenbloodBackEnd.consumers.publish", side_effect=fake_publish):
+            try:
+                for client in clients:
+                    await client.send_input({"type": "websocket.connect"})
+                    self.assertEqual((await client.receive_output())["type"], "websocket.accept")
+                    self.assertEqual(json.loads((await client.receive_output())["text"])["type"], "dice_ready")
+                roll = {"type": "websocket.receive", "text": json.dumps({"type": "roll", "token": "demo", "min": 6, "max": 6})}
+                await admin.send_input(roll)
+                self.assertEqual(json.loads((await admin.receive_output())["text"])["code"], "MFA_REQUIRED")
+                self.verify()
+                await admin.send_input(roll)
+                first = json.loads((await admin.receive_output())["text"])
+                second = json.loads((await spectator.receive_output(timeout=3))["text"])
+                self.assertEqual(first, second)
+                self.assertEqual(first["value"], 6)
+                self.assertEqual(first["scope"], "ALL")
+                self.assertNotIn("issuer_uid", second)
+            finally:
+                for client in clients:
+                    await client.send_input({"type": "websocket.disconnect", "code": 1000})
+                    await client.wait()
